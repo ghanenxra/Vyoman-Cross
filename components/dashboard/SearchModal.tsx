@@ -1,16 +1,13 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import type { ObserverLocation } from '@/lib/types';
 import type { LeoSatellite } from '@/lib/leo-constellation';
-import { resolveLocationQuery } from '@/lib/coord-parser';
-import { Search, X, Satellite, MapPin } from 'lucide-react';
+import { Search, X, Satellite } from 'lucide-react';
 
 interface SearchModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectSatellite: (sat: LeoSatellite) => void;
-  onSetLocation?: (loc: ObserverLocation, name: string) => void;
   satellites: LeoSatellite[];
 }
 
@@ -18,7 +15,6 @@ export default function SearchModal({
   isOpen,
   onClose,
   onSelectSatellite,
-  onSetLocation,
   satellites,
 }: SearchModalProps) {
   const [search, setSearch] = useState('');
@@ -41,8 +37,6 @@ export default function SearchModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
-
-  const locationMatch = useMemo(() => resolveLocationQuery(search), [search]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -88,7 +82,7 @@ export default function SearchModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Search satellites or coordinates"
+      aria-label="Search satellites"
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4 bg-vc-text/40 backdrop-blur-xs"
     >
@@ -107,7 +101,7 @@ export default function SearchModal({
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Search 10,000 satellites, NORAD ID, or paste coords (25.18, 75.83)..."
+            placeholder="Search 10,000 satellites by name or NORAD ID (ISS, Starlink, 25544)..."
             className="w-full bg-transparent text-vc-text font-mono text-sm placeholder:text-vc-dim focus:outline-none"
           />
           <button
@@ -119,31 +113,6 @@ export default function SearchModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-
-        {locationMatch && (
-          <button
-            type="button"
-            onClick={() => {
-              onSetLocation?.(locationMatch.location, locationMatch.name);
-              onClose();
-            }}
-            className="m-2 p-3 rounded-lg bg-vc-success-soft hover:bg-vc-surface-alt border border-vc-border cursor-pointer flex items-center justify-between text-left transition-colors"
-          >
-            <div className="flex items-center gap-3">
-              <MapPin className="w-4 h-4 text-vc-success shrink-0" />
-              <div>
-                <div className="text-xs font-semibold text-vc-text font-mono">
-                  Set Observer: {locationMatch.name}
-                </div>
-                <div className="text-[11px] font-mono text-vc-muted tabular-nums">
-                  {locationMatch.location.latitude.toFixed(4)}°,{' '}
-                  {locationMatch.location.longitude.toFixed(4)}°
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-mono font-semibold text-vc-success">Apply</span>
-          </button>
-        )}
 
         <div className="flex items-center gap-1.5 px-3.5 py-2 border-b border-vc-border bg-vc-surface-alt text-xs font-mono overflow-x-auto">
           {[
@@ -173,7 +142,7 @@ export default function SearchModal({
         </div>
 
         <div className="overflow-y-auto p-1.5 divide-y divide-vc-border">
-          {filtered.length === 0 && !locationMatch ? (
+          {filtered.length === 0 ? (
             <div className="p-8 text-center text-vc-dim font-mono text-xs">
               No satellites found matching &ldquo;{search}&rdquo;.
             </div>

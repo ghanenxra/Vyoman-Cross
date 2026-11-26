@@ -90,17 +90,21 @@ export default function Home() {
         totalSatellites={allSatellites.length}
         onOpenSearch={() => setIsSearchOpen(true)}
         onChangeLocation={() => setIsLocationModalOpen(true)}
+        onQuickLocationSet={(loc, name) => {
+          setObserverLocation(loc);
+          setLocationName(name);
+        }}
       />
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex">
         <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
 
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5 space-y-4">
+        <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 space-y-4">
           {activeTab === 'dashboard' && (
             <>
               {/* Band 1: Asymmetric Hero (8-col 3D Cartographic Atlas + 4-col Telemetry Sheet) */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:h-[580px]">
-                <div className="lg:col-span-8 h-[420px] lg:h-full">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                <div className="lg:col-span-8 h-[420px] sm:h-[500px] lg:h-[620px] min-w-0">
                   <Globe3D
                     selectedSat={selectedSat}
                     allSatellites={allSatellites}
@@ -108,7 +112,7 @@ export default function Home() {
                     onSelectSatellite={setSelectedSat}
                   />
                 </div>
-                <div className="lg:col-span-4 h-auto lg:h-full">
+                <div className="lg:col-span-4 min-w-0">
                   <TelemetryPanel
                     selectedSat={selectedSat}
                     observerLocation={observerLocation}
@@ -119,22 +123,22 @@ export default function Home() {
               </div>
 
               {/* Band 2: Asymmetric Secondary Instruments (Table 5 + Timeline 4 + Radar 3) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-5 min-h-[280px]">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+                <div className="lg:col-span-5 min-h-[280px] min-w-0">
                   <PassesTable
                     passes={passes}
                     selectedNoradId={selectedSat?.noradId}
                     onSelectPass={handleSelectPass}
                   />
                 </div>
-                <div className="lg:col-span-4 min-h-[280px]">
+                <div className="lg:col-span-4 min-h-[280px] min-w-0">
                   <PassTimeline
                     passes={passes}
                     selectedNoradId={selectedSat?.noradId}
                     onSelectPass={handleSelectPass}
                   />
                 </div>
-                <div className="md:col-span-2 lg:col-span-3 min-h-[280px]">
+                <div className="md:col-span-2 lg:col-span-3 min-h-[280px] min-w-0">
                   <SkyRadar
                     pass={nextPassForSelectedSat}
                     selectedSat={selectedSat}
@@ -251,10 +255,6 @@ export default function Home() {
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
         onSelectSatellite={(sat) => setSelectedSat(sat)}
-        onSetLocation={(loc, name) => {
-          setObserverLocation(loc);
-          setLocationName(name);
-        }}
         satellites={allSatellites}
       />
 

@@ -1,16 +1,11 @@
 /**
  * Vyoman Cross — Smart Coordinate & Location Parser
- * Parses multiple coordinate formats from a single input field:
- *  - Decimal:    "28.6139, 77.2090" or "28.6139 77.2090"
- *  - DMS:        "39°03'38.35"N 125°45'27.34"E"
- *  - Google Maps coordinates (copy-paste)
- *  - Preset Cities (Kota, Delhi, Mumbai, London, New York, Tokyo, etc.)
+ * Parses decimal, decimal with N/S/E/W, DMS, Google Maps URLs, and preset cities.
  */
 
 import type { ObserverLocation } from './types';
 
 function parseDMSComponent(dms: string): number | null {
-  // Match: 39°03'38.35"N  or  125°45'27.34"E  or  -39°03'38.35"
   const regex = /(-?\d+)\s*[°]\s*(\d+)\s*[′']\s*([\d.]+)\s*[″"]\s*([NSEWnsew])?/;
   const match = dms.trim().match(regex);
   if (!match) return null;
@@ -21,24 +16,37 @@ function parseDMSComponent(dms: string): number | null {
   const direction = match[4]?.toUpperCase();
 
   let decimal = Math.abs(degrees) + minutes / 60 + seconds / 3600;
-
   if (direction === 'S' || direction === 'W' || degrees < 0) {
     decimal = -decimal;
   }
-
   return decimal;
 }
 
 export function parseCoordinates(input: string): ObserverLocation | null {
-  const trimmed = input.trim();
+  // Strip wrapping parentheses/brackets and extract from Google Maps @lat,lng or q=lat,lng
+  let trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Strategy 1: Decimal pair — "28.6139, 77.2090" or "28.6139 77.2090" or "28.6139,-77.2090"
-  const decimalRegex = /^(-?\d+\.?\d*)\s*[,/\s]\s*(-?\d+\.?\d*)$/;
-  const decimalMatch = trimmed.match(decimalRegex);
+  const gmapsMatch = trimmed.match(/(?:@|[?&]q=)(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)/);
+  if (gmapsMatch) {
+    const lat = parseFloat(gmapsMatch[1]);
+    const lng = parseFloat(gmapsMatch[2]);
+    if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { latitude: lat, longitude: lng };
+    }
+  }
+
+  trimmed = trimmed.replace(/^[([]|[)\]]$/g, '').trim();
+
+  // Strategy 1: Decimal pair with optional ° and N/S/E/W — "28.6139, 77.2090" or "25.18° N, 75.83° E"
+  const decimalDirRegex =
+    /^(-?\d+\.?\d*)\s*°?\s*([NSns])?\s*[,/\s]\s*(-?\d+\.?\d*)\s*°?\s*([EWew])?$/;
+  const decimalMatch = trimmed.match(decimalDirRegex);
   if (decimalMatch) {
-    const lat = parseFloat(decimalMatch[1]);
-    const lng = parseFloat(decimalMatch[2]);
+    let lat = parseFloat(decimalMatch[1]);
+    let lng = parseFloat(decimalMatch[3]);
+    if (decimalMatch[2]?.toUpperCase() === 'S') lat = -Math.abs(lat);
+    if (decimalMatch[4]?.toUpperCase() === 'W') lng = -Math.abs(lng);
     if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
       return { latitude: lat, longitude: lng };
     }
@@ -63,7 +71,7 @@ export function parseCoordinates(input: string): ObserverLocation | null {
     }
   }
 
-  // Strategy 3: Comma-separated DMS — "39°03'38.35"N, 125°45'27.34"E"
+  // Strategy 3: Comma-separated DMS
   const commaParts = trimmed.split(/,\s*/);
   if (commaParts.length === 2) {
     const lat = parseDMSComponent(commaParts[0]);
@@ -120,7 +128,6 @@ export function resolveLocationQuery(
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // 1. Check coordinates first
   const coords = parseCoordinates(trimmed);
   if (coords) {
     const latStr = `${Math.abs(coords.latitude).toFixed(4)}°${coords.latitude >= 0 ? 'N' : 'S'}`;
@@ -131,7 +138,6 @@ export function resolveLocationQuery(
     };
   }
 
-  // 2. Check preset cities
   const query = trimmed.toLowerCase();
   const matched = PRESET_CITIES.find(
     (c) =>
