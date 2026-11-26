@@ -358,7 +358,7 @@ export default function Globe3D({
     };
   }, []);
 
-  // Update Observer Pin
+  // Update Observer Pin and center camera on new observer coordinates
   useEffect(() => {
     if (!userPinRef.current) return;
     const pinPos = latLngAltToVector3(
@@ -372,6 +372,14 @@ export default function Globe3D({
       new THREE.Vector3(0, 1, 0),
       pinPos.clone().normalize(),
     );
+
+    if (cameraRef.current && controlsRef.current) {
+      const dist = Math.max(4.8, cameraRef.current.position.length());
+      cameraRef.current.position.copy(pinPos.clone().normalize().multiplyScalar(dist));
+      controlsRef.current.target.set(0, 0, 0);
+      controlsRef.current.update();
+      setIsFollowingSat(false);
+    }
   }, [observerLocation]);
 
   // Update Selected Satellite Orbit Spline & Ground Track

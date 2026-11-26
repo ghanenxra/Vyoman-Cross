@@ -74,7 +74,7 @@ export default function TopBar({
     const res = resolveLocationQuery(raw);
     if (res) {
       onQuickLocationSet(res.location, res.name);
-      setCoordText('');
+      setCoordText(`${res.location.latitude.toFixed(4)}, ${res.location.longitude.toFixed(4)}`);
       setCoordError(false);
     } else {
       setCoordError(true);
@@ -141,7 +141,7 @@ export default function TopBar({
                 if (res) {
                   e.preventDefault();
                   onQuickLocationSet(res.location, res.name);
-                  setCoordText('');
+                  setCoordText(`${res.location.latitude.toFixed(4)}, ${res.location.longitude.toFixed(4)}`);
                   setCoordError(false);
                 }
               }}

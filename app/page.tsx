@@ -31,6 +31,7 @@ export default function Home() {
     () => allSatellites.find((s) => s.noradId === 25544) || allSatellites[0],
   );
   const [passes, setPasses] = useState<VisiblePass[]>([]);
+  const [loadingPasses, setLoadingPasses] = useState(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'tracking' | 'forecast' | 'skyview' | 'settings'>('dashboard');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
@@ -48,17 +49,27 @@ export default function Home() {
   }, []);
 
   const fetchPasses = useCallback(async (loc: ObserverLocation) => {
+    setLoadingPasses(true);
     try {
       const res = await fetch(
         `/api/passes/forecast?lat=${loc.latitude}&lng=${loc.longitude}&days=3`,
       );
       if (!res.ok) return;
       const data: ForecastResponse = await res.json();
-      setPasses(data.passes || []);
+      const nextPasses = data.passes || [];
+      setPasses(nextPasses);
+
+      // Focus the next upcoming visible satellite pass over the new coordinates
+      if (nextPasses.length > 0) {
+        const sat = allSatellites.find((s) => s.noradId === nextPasses[0].noradId);
+        if (sat) setSelectedSat(sat);
+      }
     } catch {
       // Fail quietly; 3D globe and live telemetry remain interactive offline
+    } finally {
+      setLoadingPasses(false);
     }
-  }, []);
+  }, [allSatellites]);
 
   useEffect(() => {
     fetchPasses(observerLocation);
@@ -128,6 +139,8 @@ export default function Home() {
                   <PassesTable
                     passes={passes}
                     selectedNoradId={selectedSat?.noradId}
+                    isLoading={loadingPasses}
+                    locationLabel={locationName}
                     onSelectPass={handleSelectPass}
                   />
                 </div>

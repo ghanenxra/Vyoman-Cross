@@ -7,12 +7,16 @@ import { Satellite, ArrowUpRight } from 'lucide-react';
 interface PassesTableProps {
   passes: VisiblePass[];
   selectedNoradId?: number;
+  isLoading?: boolean;
+  locationLabel?: string;
   onSelectPass: (pass: VisiblePass) => void;
 }
 
 export default function PassesTable({
   passes,
   selectedNoradId,
+  isLoading = false,
+  locationLabel,
   onSelectPass,
 }: PassesTableProps) {
   const [filter, setFilter] = useState<'all' | 'station' | 'starlink' | 'bright'>('all');
@@ -40,10 +44,10 @@ export default function PassesTable({
         <div className="flex items-center gap-2">
           <Satellite className="w-4 h-4 text-vc-accent" />
           <h2 className="text-xs font-bold font-mono uppercase tracking-wider text-vc-text">
-            Visible Passes
+            Visible Passes{locationLabel ? ` (${locationLabel.split(',')[0]})` : ''}
           </h2>
           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-vc-surface-alt border border-vc-border text-vc-muted tabular-nums">
-            {filteredPasses.length}
+            {isLoading ? '...' : filteredPasses.length}
           </span>
         </div>
 
@@ -67,7 +71,11 @@ export default function PassesTable({
       </div>
 
       <div className="flex-1 overflow-y-auto mt-2 max-h-[230px]">
-        {filteredPasses.length === 0 ? (
+        {isLoading ? (
+          <div className="p-6 text-center text-vc-muted font-mono text-xs">
+            Computing upcoming visible passes above {locationLabel || 'location'}...
+          </div>
+        ) : filteredPasses.length === 0 ? (
           <div className="p-6 text-center text-vc-dim font-mono text-xs">
             No visible passes in this category for the next 24 hours.
           </div>
