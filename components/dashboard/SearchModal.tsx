@@ -1,16 +1,17 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import type { TleRecord, ObserverLocation } from '@/lib/types';
+import type { ObserverLocation } from '@/lib/types';
+import type { LeoSatellite } from '@/lib/leo-constellation';
 import { resolveLocationQuery } from '@/lib/coord-parser';
 import { Search, X, Satellite, MapPin } from 'lucide-react';
 
 interface SearchModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectSatellite: (sat: TleRecord) => void;
+  onSelectSatellite: (sat: LeoSatellite) => void;
   onSetLocation?: (loc: ObserverLocation, name: string) => void;
-  satellites: TleRecord[];
+  satellites: LeoSatellite[];
 }
 
 export default function SearchModal({
@@ -25,53 +26,45 @@ export default function SearchModal({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Focus input on modal open
   useEffect(() => {
     if (isOpen) {
       setSearch('');
       setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
+      setTimeout(() => inputRef.current?.focus(), 40);
     }
   }, [isOpen]);
 
-  // Global Ctrl+K hotkey
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (isOpen) onClose();
-      }
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+      if (e.key === 'Escape' && isOpen) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Check if search query is a coordinate or city
-  const locationMatch = useMemo(() => {
-    return resolveLocationQuery(search);
-  }, [search]);
+  const locationMatch = useMemo(() => resolveLocationQuery(search), [search]);
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const out: LeoSatellite[] = [];
+    for (let i = 0; i < satellites.length; i++) {
+      const sat = satellites[i];
+      if (selectedCategory !== 'all' && sat.category !== selectedCategory) continue;
+      if (
+        !query ||
+        sat.name.toLowerCase().includes(query) ||
+        sat.noradId.toString().includes(query)
+      ) {
+        out.push(sat);
+        if (out.length >= 50) break;
+      }
+    }
+    return out;
+  }, [satellites, search, selectedCategory]);
 
   if (!isOpen) return null;
 
-  // Filter satellites
-  const query = search.trim().toLowerCase();
-  const filtered = satellites
-    .filter((sat) => {
-      if (selectedCategory !== 'all' && sat.category !== selectedCategory) {
-        return false;
-      }
-      if (!query) return true;
-      return (
-        sat.name.toLowerCase().includes(query) ||
-        sat.noradId.toString().includes(query)
-      );
-    })
-    .slice(0, 50);
-
-  const handleSelect = (sat: TleRecord) => {
+  const handleSelect = (sat: LeoSatellite) => {
     onSelectSatellite(sat);
     onClose();
   };
@@ -92,14 +85,19 @@ export default function SearchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search satellites or coordinates"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4 bg-vc-text/40 backdrop-blur-xs"
+    >
       <div
-        className="w-full max-w-2xl bg-[#0b1222] border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+        className="w-full max-w-2xl bg-vc-surface border border-vc-border rounded-xl overflow-hidden flex flex-col max-h-[75vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Search Input Bar */}
-        <div className="p-4 border-b border-white/10 flex items-center gap-3 bg-[#070b16]">
-          <Search className="w-5 h-5 text-cyan-400 shrink-0" />
+        <div className="p-3.5 border-b border-vc-border flex items-center gap-3 bg-vc-bg">
+          <Search className="w-4 h-4 text-vc-accent shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -109,150 +107,111 @@ export default function SearchModal({
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Search satellites, or enter coordinates (e.g. 28.6139, 77.2090 or Kota)..."
-            className="w-full bg-transparent text-white font-mono text-sm placeholder-gray-500 focus:outline-none"
+            placeholder="Search 10,000 satellites, NORAD ID, or paste coords (25.18, 75.83)..."
+            className="w-full bg-transparent text-vc-text font-mono text-sm placeholder:text-vc-dim focus:outline-none"
           />
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+            aria-label="Close search"
+            className="p-1 rounded-md text-vc-dim hover:text-vc-text hover:bg-vc-surface-alt cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Quick Coordinate Match Banner */}
         {locationMatch && (
-          <div
+          <button
+            type="button"
             onClick={() => {
               onSetLocation?.(locationMatch.location, locationMatch.name);
               onClose();
             }}
-            className="m-2 p-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 cursor-pointer flex items-center justify-between transition-colors group"
+            className="m-2 p-3 rounded-lg bg-vc-success-soft hover:bg-vc-surface-alt border border-vc-border cursor-pointer flex items-center justify-between text-left transition-colors"
           >
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400">
-                <MapPin className="w-4 h-4" />
-              </div>
+              <MapPin className="w-4 h-4 text-vc-success shrink-0" />
               <div>
-                <div className="text-xs font-bold text-white font-mono flex items-center gap-2">
-                  <span>Set Observer: {locationMatch.name}</span>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-semibold uppercase">
-                    COORDINATE MATCH
-                  </span>
+                <div className="text-xs font-semibold text-vc-text font-mono">
+                  Set Observer: {locationMatch.name}
                 </div>
-                <div className="text-[10px] font-mono text-gray-300">
+                <div className="text-[11px] font-mono text-vc-muted tabular-nums">
                   {locationMatch.location.latitude.toFixed(4)}°,{' '}
-                  {locationMatch.location.longitude.toFixed(4)}° • Click to set as active location
+                  {locationMatch.location.longitude.toFixed(4)}°
                 </div>
               </div>
             </div>
-            <span className="text-xs font-mono font-bold text-emerald-400 group-hover:underline pr-2">
-              Apply Location →
-            </span>
-          </div>
+            <span className="text-xs font-mono font-semibold text-vc-success">Apply</span>
+          </button>
         )}
 
-        {/* Category Filter Tabs */}
-        <div className="flex items-center gap-2 px-4 py-2 border-b border-white/5 bg-[#0f172a]/50 text-xs font-mono overflow-x-auto">
+        <div className="flex items-center gap-1.5 px-3.5 py-2 border-b border-vc-border bg-vc-surface-alt text-xs font-mono overflow-x-auto">
           {[
-            { id: 'all', label: 'All Constellations' },
-            { id: 'station', label: 'Space Stations' },
+            { id: 'all', label: 'All (10,000)' },
+            { id: 'station', label: 'Stations' },
+            { id: 'starlink', label: 'Starlink (9,000)' },
+            { id: 'other', label: 'Other LEO' },
             { id: 'telescope', label: 'Telescopes' },
-            { id: 'starlink', label: 'Starlink LEO' },
           ].map((tab) => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => {
                 setSelectedCategory(tab.id);
                 setSelectedIndex(0);
               }}
-              className={`px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap ${
+              aria-pressed={selectedCategory === tab.id}
+              className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 selectedCategory === tab.id
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-semibold'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'
+                  ? 'bg-vc-accent-soft text-vc-accent border border-vc-accent/30 font-semibold'
+                  : 'text-vc-muted hover:text-vc-text hover:bg-vc-surface'
               }`}
             >
               {tab.label}
             </button>
           ))}
-          <span className="text-[11px] text-gray-400 ml-auto hidden sm:inline">
-            {filtered.length} matches
-          </span>
         </div>
 
-        {/* Satellites List */}
-        <div className="overflow-y-auto p-2 divide-y divide-white/5">
+        <div className="overflow-y-auto p-1.5 divide-y divide-vc-border">
           {filtered.length === 0 && !locationMatch ? (
-            <div className="p-8 text-center text-gray-400 font-mono text-sm">
+            <div className="p-8 text-center text-vc-dim font-mono text-xs">
               No satellites found matching &ldquo;{search}&rdquo;.
             </div>
           ) : (
             filtered.map((sat, idx) => {
               const isSelected = idx === selectedIndex;
               return (
-                <div
+                <button
                   key={sat.noradId}
+                  type="button"
                   onClick={() => handleSelect(sat)}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`p-3 rounded-xl flex items-center justify-between cursor-pointer transition-colors ${
-                    isSelected
-                      ? 'bg-cyan-500/15 border border-cyan-500/30'
-                      : 'hover:bg-white/5 border border-transparent'
+                  className={`w-full text-left p-2.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
+                    isSelected ? 'bg-vc-accent-soft' : 'hover:bg-vc-bg'
                   }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div
-                      className={`p-2 rounded-lg ${
-                        sat.category === 'station'
-                          ? 'bg-emerald-500/20 text-emerald-400'
-                          : sat.category === 'telescope'
-                          ? 'bg-purple-500/20 text-purple-400'
-                          : 'bg-cyan-500/20 text-cyan-400'
-                      }`}
-                    >
-                      <Satellite className="w-4 h-4" />
-                    </div>
+                    <Satellite className="w-4 h-4 text-vc-accent shrink-0" />
                     <div>
-                      <div className="text-sm font-bold text-white font-mono flex items-center gap-2">
-                        <span>{sat.name}</span>
-                        {sat.category === 'station' && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold uppercase">
-                            STATION
-                          </span>
-                        )}
-                        {sat.category === 'telescope' && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 font-semibold uppercase">
-                            TELESCOPE
-                          </span>
-                        )}
+                      <div className="text-sm font-semibold text-vc-text font-mono">
+                        {sat.name}
                       </div>
-                      <div className="text-[11px] font-mono text-gray-400">
-                        NORAD ID: {sat.noradId} • Updated:{' '}
-                        {new Date(sat.fetchedAt).toLocaleDateString()}
+                      <div className="text-[11px] font-mono text-vc-dim tabular-nums">
+                        NORAD #{sat.noradId} · Alt {Math.round(sat.altKm)} km · {sat.velocityKmS.toFixed(2)} km/s
                       </div>
                     </div>
                   </div>
-
-                  <div className="text-right">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSelect(sat);
-                      }}
-                      className="px-3 py-1 rounded-lg bg-white/10 hover:bg-cyan-500 hover:text-black text-xs font-mono text-gray-200 transition-colors"
-                    >
-                      Track in 3D →
-                    </button>
-                  </div>
-                </div>
+                  <span className="text-xs font-mono text-vc-accent font-medium">
+                    Track
+                  </span>
+                </button>
               );
             })
           )}
         </div>
 
-        {/* Footer info */}
-        <div className="p-3 bg-[#070b16] border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-gray-400">
-          <span>Navigate with ↑ ↓ and Enter to select</span>
+        <div className="px-3.5 py-2 bg-vc-bg border-t border-vc-border flex items-center justify-between text-[11px] font-mono text-vc-dim">
+          <span>Arrows to navigate, Enter to select</span>
           <span>Esc to close</span>
         </div>
       </div>

@@ -1,22 +1,27 @@
 @import "tailwindcss";
 
 /* ============================================================
-   Vyoman Cross — Global Styles
+   Vyoman Cross — Swiss Cartographic Light Theme Tokens
    ============================================================ */
 
 @theme {
-  --color-vc-bg: #0a0e14;
-  --color-vc-card: #111820;
-  --color-vc-hover: #1a2230;
-  --color-vc-text: #e2e8f0;
-  --color-vc-muted: #94a3b8;
-  --color-vc-dim: #64748b;
-  --color-vc-accent: #38bdf8;
-  --color-vc-accent-dim: #0c4a6e;
-  --color-vc-success: #34d399;
-  --color-vc-warning: #fbbf24;
-  --color-vc-error: #f87171;
-  --color-vc-border: #1e293b;
+  --color-vc-bg: #f7f5f0;
+  --color-vc-surface: #ffffff;
+  --color-vc-surface-alt: #efece6;
+  --color-vc-hover: #e7e3db;
+  --color-vc-text: #14171a;
+  --color-vc-muted: #4b5563;
+  --color-vc-dim: #6b7280;
+  --color-vc-accent: #1d4ed8;
+  --color-vc-accent-soft: #eff6ff;
+  --color-vc-success: #15803d;
+  --color-vc-success-soft: #f0fdf4;
+  --color-vc-warning: #b45309;
+  --color-vc-warning-soft: #fffbeb;
+  --color-vc-error: #b91c1c;
+  --color-vc-error-soft: #fef2f2;
+  --color-vc-border: #ddd8ce;
+  --color-vc-border-strong: #c7c0b3;
 
   --font-heading: "Exo 2", sans-serif;
   --font-body: "Inter", sans-serif;
@@ -31,15 +36,21 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Tabular numbers for telemetry */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Subtle scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: var(--color-vc-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-vc-border);
+  background: var(--color-vc-border-strong);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {

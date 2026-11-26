@@ -14,38 +14,37 @@ export default function PassTimeline({
   selectedNoradId,
   onSelectPass,
 }: PassTimelineProps) {
-  // Sort and pick the first 6 passes
   const upcomingPasses = [...passes]
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
     .slice(0, 6);
 
-  const formatHour = (iso: string) => {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-  };
+  const formatHour = (iso: string) =>
+    new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
-  const getElevationColor = (el: number) => {
-    if (el >= 60) return 'from-emerald-500 to-teal-400';
-    if (el >= 35) return 'from-cyan-500 to-blue-500';
-    return 'from-blue-600 to-slate-500';
+  const getBarTone = (el: number) => {
+    if (el >= 60) return 'bg-vc-success';
+    if (el >= 35) return 'bg-vc-accent';
+    return 'bg-vc-dim';
   };
 
   return (
-    <div className="w-full h-full bg-[#0b1222]/90 backdrop-blur-md rounded-2xl border border-white/10 p-4 flex flex-col shadow-xl">
-      {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-white/10">
+    <section
+      aria-label="Pass elevation timeline"
+      className="w-full h-full bg-vc-surface rounded-xl border border-vc-border p-4 flex flex-col"
+    >
+      <div className="flex items-center justify-between pb-3 border-b border-vc-border">
         <div className="flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-emerald-400" />
-          <h3 className="text-sm font-bold font-mono text-white tracking-tight">
-            PASS TIMELINE & ELEVATION
-          </h3>
+          <Calendar className="w-4 h-4 text-vc-accent" />
+          <h2 className="text-xs font-bold font-mono uppercase tracking-wider text-vc-text">
+            Elevation Timeline
+          </h2>
         </div>
-        <span className="text-[10px] font-mono text-gray-400">Peak Angle (0°-90°)</span>
+        <span className="text-[11px] font-mono text-vc-dim">0°-90°</span>
       </div>
 
-      {/* Timeline Bars */}
-      <div className="flex-1 overflow-y-auto space-y-2.5 mt-2 max-h-[220px] pr-1">
+      <div className="flex-1 overflow-y-auto space-y-2 mt-2.5 max-h-[230px] pr-1">
         {upcomingPasses.length === 0 ? (
-          <div className="p-6 text-center text-gray-400 font-mono text-xs">
+          <div className="p-6 text-center text-vc-dim font-mono text-xs">
             No upcoming passes detected.
           </div>
         ) : (
@@ -54,46 +53,42 @@ export default function PassTimeline({
             const percentage = Math.min(100, Math.max(12, (pass.peakElevationDeg / 90) * 100));
 
             return (
-              <div
+              <button
                 key={`timeline-${pass.noradId}-${idx}`}
+                type="button"
                 onClick={() => onSelectPass(pass)}
-                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                className={`w-full text-left p-2 rounded-lg border transition-colors cursor-pointer ${
                   isSelected
-                    ? 'bg-cyan-500/15 border border-cyan-500/30'
-                    : 'hover:bg-white/5 border border-transparent'
+                    ? 'bg-vc-accent-soft border-vc-accent/30'
+                    : 'bg-vc-bg border-vc-border hover:bg-vc-surface-alt'
                 }`}
               >
-                {/* Info row */}
-                <div className="flex items-center justify-between text-xs font-mono mb-1">
-                  <span className="font-bold text-white truncate max-w-[130px]">
+                <div className="flex items-center justify-between text-xs font-mono mb-1.5">
+                  <span className="font-semibold text-vc-text truncate max-w-[140px]">
                     {pass.objectName}
                   </span>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <span className="text-gray-400">{formatHour(pass.startTime)}</span>
-                    <span className="font-bold text-cyan-300">{pass.peakElevationDeg}°</span>
+                  <div className="flex items-center gap-2 text-[11px] tabular-nums">
+                    <span className="text-vc-dim">{formatHour(pass.startTime)}</span>
+                    <span className="font-bold text-vc-text">{pass.peakElevationDeg}°</span>
                   </div>
                 </div>
 
-                {/* Progress bar representing elevation */}
-                <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden flex">
+                <div className="w-full h-1.5 bg-vc-surface-alt rounded-full overflow-hidden">
                   <div
-                    className={`h-full rounded-full bg-gradient-to-r ${getElevationColor(
-                      pass.peakElevationDeg,
-                    )} transition-all duration-500`}
+                    className={`h-full rounded-full ${getBarTone(pass.peakElevationDeg)}`}
                     style={{ width: `${percentage}%` }}
                   />
                 </div>
 
-                {/* Direction and duration */}
-                <div className="flex items-center justify-between text-[10px] font-mono text-gray-400 mt-1">
-                  <span>Dir: {pass.compassDirection}</span>
-                  <span>{Math.round(pass.durationSeconds / 60)} min duration</span>
+                <div className="flex items-center justify-between text-[10px] font-mono text-vc-dim mt-1 tabular-nums">
+                  <span>{pass.compassDirection}</span>
+                  <span>{Math.round(pass.durationSeconds / 60)} min</span>
                 </div>
-              </div>
+              </button>
             );
           })
         )}
       </div>
-    </div>
+    </section>
   );
 }

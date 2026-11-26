@@ -21,10 +21,10 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Vyoman Cross — Naked-Eye Satellite Tracker',
+  title: 'Vyoman Cross - Orbital Atlas & Satellite Tracker',
   description:
-    'See what satellites are flying over you right now. Get direction, angle, and timing for naked-eye visible passes.',
-  keywords: ['satellite tracker', 'ISS tracker', 'night sky', 'visible passes', 'starlink'],
+    'Interactive 3D cartographic globe tracking 10,000 active low-Earth orbit satellites, including Starlink shells, ISS, and Tiangong.',
+  keywords: ['satellite tracker', 'ISS tracker', 'starlink', 'low earth orbit', 'visible passes'],
 };
 
 export default function RootLayout({
@@ -33,9 +33,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en">
       <body
-        className={`${exo2.variable} ${inter.variable} ${jetbrainsMono.variable} min-h-screen`}
+        className={`${exo2.variable} ${inter.variable} ${jetbrainsMono.variable} min-h-screen bg-vc-bg text-vc-text`}
       >
         {children}
       </body>

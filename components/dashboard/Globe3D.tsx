@@ -3,10 +3,15 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { TleRecord, ObserverLocation } from '@/lib/types';
+import type { ObserverLocation } from '@/lib/types';
+import {
+  type LeoSatellite,
+  getSatGeodeticAtTime,
+} from '@/lib/leo-constellation';
 import {
   GLOBE_RADIUS,
   latLngAltToVector3,
+  writeLatLngAltToBuffer,
   computeOrbitPath3D,
   computeGroundTrack3D,
   getLiveSatelliteState,
@@ -25,14 +30,17 @@ import {
 } from 'lucide-react';
 
 interface Globe3DProps {
-  selectedSat: TleRecord | null;
+  selectedSat: LeoSatellite | null;
+  allSatellites: LeoSatellite[];
   observerLocation: ObserverLocation;
-  onSelectSatellite?: (sat: TleRecord) => void;
+  onSelectSatellite?: (sat: LeoSatellite) => void;
 }
 
 export default function Globe3D({
   selectedSat,
+  allSatellites,
   observerLocation,
+  onSelectSatellite,
 }: Globe3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -40,21 +48,32 @@ export default function Globe3D({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
 
-  // Scene object references for dynamic updates
   const orbitLineRef = useRef<THREE.Line | null>(null);
   const groundTrackLineRef = useRef<THREE.Line | null>(null);
   const satMeshRef = useRef<THREE.Group | null>(null);
   const userPinRef = useRef<THREE.Group | null>(null);
   const losLineRef = useRef<THREE.Line | null>(null);
-  const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const bordersLineRef = useRef<THREE.LineSegments | null>(null);
+  const starlinkPointsRef = useRef<THREE.Points | null>(null);
+  const otherPointsRef = useRef<THREE.Points | null>(null);
 
-  // Layer toggle states
+  // Layer & simulation states
   const [showOrbit, setShowOrbit] = useState(true);
   const [showGroundTrack, setShowGroundTrack] = useState(true);
-  const [showAtmosphere, setShowAtmosphere] = useState(true);
   const [showBorders, setShowBorders] = useState(true);
+  const [showSwarm, setShowSwarm] = useState(true);
+  const [timeScale, setTimeScale] = useState<1 | 15>(1);
   const [isFollowingSat, setIsFollowingSat] = useState(false);
+
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const isFollowingRef = useRef(isFollowingSat);
+  isFollowingRef.current = isFollowingSat;
+  const selectedSatRef = useRef(selectedSat);
+  selectedSatRef.current = selectedSat;
+  const onSelectRef = useRef(onSelectSatellite);
+  onSelectRef.current = onSelectSatellite;
+
   const [liveInfo, setLiveInfo] = useState<{
     alt: number;
     vel: number;
@@ -62,7 +81,15 @@ export default function Globe3D({
     lng: number;
   } | null>(null);
 
-  // Initialize Three.js Scene
+  // Partition 10,000 satellites once into Starlink (~9,000) & Other LEO (~1,000)
+  const starlinkSatsRef = useRef<LeoSatellite[]>([]);
+  const otherSatsRef = useRef<LeoSatellite[]>([]);
+  useEffect(() => {
+    starlinkSatsRef.current = allSatellites.filter((s) => s.category === 'starlink');
+    otherSatsRef.current = allSatellites.filter((s) => s.category !== 'starlink');
+  }, [allSatellites]);
+
+  // Initialize Three.js Light Cartographic Scene
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -70,50 +97,38 @@ export default function Globe3D({
     const width = container.clientWidth;
     const height = container.clientHeight;
 
-    // Scene
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeae6dd);
     sceneRef.current = scene;
 
-    // Camera
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-    camera.position.set(0, 3.5, 6.5);
+    camera.position.set(0, 3.3, 6.4);
     cameraRef.current = camera;
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
     rendererRef.current = renderer;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // OrbitControls
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
+    controls.dampingFactor = 0.06;
     controls.minDistance = 2.75;
-    controls.maxDistance = 15;
+    controls.maxDistance = 14;
     controls.rotateSpeed = 0.7;
     controlsRef.current = controls;
 
-    // Lighting
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.45);
-    scene.add(ambientLight);
+    // Soft daylight museum lighting (no harsh dark shadow side)
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.35);
+    scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    const sunDir = getSunVector3(new Date());
-    sunLight.position.copy(sunDir.multiplyScalar(15));
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.9);
+    sunLight.position.copy(getSunVector3(new Date()).multiplyScalar(15));
     scene.add(sunLight);
-    sunLightRef.current = sunLight;
 
-    // Subtle blue fill light from opposite angle
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.4);
-    fillLight.position.set(-sunLight.position.x, -sunLight.position.y, -sunLight.position.z);
-    scene.add(fillLight);
-
-    // 1. Earth Sphere
+    // 1. Cartographic Earth Sphere
     const earthCanvas = createProceduralEarthCanvas();
     const earthTexture = new THREE.CanvasTexture(earthCanvas);
     earthTexture.colorSpace = THREE.SRGBColorSpace;
@@ -122,146 +137,206 @@ export default function Globe3D({
     const earthGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 96, 96);
     const earthMat = new THREE.MeshStandardMaterial({
       map: earthTexture,
-      roughness: 0.85,
-      metalness: 0.1,
+      roughness: 0.92,
+      metalness: 0.02,
     });
-    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
-    scene.add(earthMesh);
+    scene.add(new THREE.Mesh(earthGeo, earthMat));
 
-    // 1b. Real 3D Vector Country Borders (Natural Earth - razor sharp at any zoom level)
-    const worldBordersLine = createWorldBorders3D(GLOBE_RADIUS);
-    worldBordersLine.name = 'worldBorders';
-    scene.add(worldBordersLine);
-    bordersLineRef.current = worldBordersLine;
+    // 2. Crisp 3D Vector Country Borders
+    const bordersLine = createWorldBorders3D(GLOBE_RADIUS);
+    scene.add(bordersLine);
+    bordersLineRef.current = bordersLine;
 
-    // 2. Atmosphere Outer Glow
-    const atmosGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.025, 48, 48);
-    const atmosMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      transparent: true,
-      opacity: 0.12,
-      side: THREE.BackSide,
-      blending: THREE.AdditiveBlending,
-    });
-    const atmosMesh = new THREE.Mesh(atmosGeo, atmosMat);
-    atmosMesh.name = 'atmosphere';
-    scene.add(atmosMesh);
-
-    // 3. User Location Pin
+    // 3. Observer Pin (Forest Green)
     const pinGroup = new THREE.Group();
-    // Pin shaft/cone
-    const pinGeo = new THREE.ConeGeometry(0.04, 0.18, 16);
-    pinGeo.rotateX(Math.PI); // Point downwards to ground
-    const pinMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
-    const pinMesh = new THREE.Mesh(pinGeo, pinMat);
-    pinMesh.position.y = 0.09;
+    const pinGeo = new THREE.ConeGeometry(0.038, 0.16, 16);
+    pinGeo.rotateX(Math.PI);
+    const pinMesh = new THREE.Mesh(
+      pinGeo,
+      new THREE.MeshBasicMaterial({ color: 0x15803d }),
+    );
+    pinMesh.position.y = 0.08;
     pinGroup.add(pinMesh);
 
-    // Pin head sphere
-    const headGeo = new THREE.SphereGeometry(0.05, 16, 16);
-    const headMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-    const headMesh = new THREE.Mesh(headGeo, headMat);
-    headMesh.position.y = 0.18;
+    const headMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x166534 }),
+    );
+    headMesh.position.y = 0.16;
     pinGroup.add(headMesh);
 
-    // Pulsing beacon ring on surface
-    const beaconGeo = new THREE.RingGeometry(0.06, 0.12, 32);
+    const beaconGeo = new THREE.RingGeometry(0.055, 0.085, 32);
     const beaconMat = new THREE.MeshBasicMaterial({
-      color: 0x10b981,
+      color: 0x15803d,
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.55,
       side: THREE.DoubleSide,
     });
     const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
     beaconMesh.rotation.x = Math.PI / 2;
     pinGroup.add(beaconMesh);
-
     scene.add(pinGroup);
     userPinRef.current = pinGroup;
 
-    // 4. Satellite 3D Marker Group
+    // 4. Selected Satellite Marker (Cobalt + Ink)
     const satGroup = new THREE.Group();
-    // Glowing central core
-    const coreGeo = new THREE.SphereGeometry(0.06, 16, 16);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    const coreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x1d4ed8 }),
+    );
     satGroup.add(coreMesh);
 
-    // Solar panels
-    const panelGeo = new THREE.BoxGeometry(0.24, 0.015, 0.06);
-    const panelMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      metalness: 0.8,
-      roughness: 0.2,
-    });
-    const panelMesh = new THREE.Mesh(panelGeo, panelMat);
+    const panelMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.014, 0.055),
+      new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.4 }),
+    );
     satGroup.add(panelMesh);
 
-    // Pulsing radar ring
-    const ringGeo = new THREE.RingGeometry(0.09, 0.14, 32);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      transparent: true,
-      opacity: 0.6,
-      side: THREE.DoubleSide,
-    });
-    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    const ringMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.08, 0.115, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x1d4ed8,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      }),
+    );
     ringMesh.rotation.x = Math.PI / 2;
     satGroup.add(ringMesh);
-
     scene.add(satGroup);
     satMeshRef.current = satGroup;
 
-    // 5. Starfield Background
-    const starCount = 600;
-    const starGeo = new THREE.BufferGeometry();
-    const starPositions = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount * 3; i += 3) {
-      const r = 40 + Math.random() * 40;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
-      starPositions[i] = r * Math.sin(phi) * Math.cos(theta);
-      starPositions[i + 1] = r * Math.cos(phi);
-      starPositions[i + 2] = r * Math.sin(phi) * Math.sin(theta);
-    }
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starMat = new THREE.PointsMaterial({
-      color: 0xffffff,
-      size: 0.15,
-      transparent: true,
-      opacity: 0.8,
-    });
-    const stars = new THREE.Points(starGeo, starMat);
-    scene.add(stars);
+    // 5. 10,000-Satellite Swarm Buffers (Starlink ~9,000 cobalt + Other LEO ~1,000 ochre)
+    const starlinkList = starlinkSatsRef.current;
+    const otherList = otherSatsRef.current;
 
-    // Resize handler
+    const slPositions = new Float32Array(starlinkList.length * 3);
+    const slGeo = new THREE.BufferGeometry();
+    slGeo.setAttribute('position', new THREE.BufferAttribute(slPositions, 3));
+    const slPoints = new THREE.Points(
+      slGeo,
+      new THREE.PointsMaterial({
+        color: 0x2563eb,
+        size: 0.026,
+        transparent: true,
+        opacity: 0.72,
+      }),
+    );
+    scene.add(slPoints);
+    starlinkPointsRef.current = slPoints;
+
+    const otPositions = new Float32Array(otherList.length * 3);
+    const otGeo = new THREE.BufferGeometry();
+    otGeo.setAttribute('position', new THREE.BufferAttribute(otPositions, 3));
+    const otPoints = new THREE.Points(
+      otGeo,
+      new THREE.PointsMaterial({
+        color: 0xb45309,
+        size: 0.038,
+        transparent: true,
+        opacity: 0.88,
+      }),
+    );
+    scene.add(otPoints);
+    otherPointsRef.current = otPoints;
+
+    // Raycast click to select any of the 10,000 satellites on the globe
+    const raycaster = new THREE.Raycaster();
+    raycaster.params.Points.threshold = 0.055;
+    let pointerDownPos = { x: 0, y: 0 };
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (moved > 5 || !onSelectRef.current) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      const mouse = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(mouse, camera);
+
+      const otherHits = raycaster.intersectObject(otPoints);
+      if (otherHits.length > 0 && otherHits[0].index !== undefined) {
+        const picked = otherSatsRef.current[otherHits[0].index];
+        if (picked) onSelectRef.current(picked);
+        return;
+      }
+
+      const slHits = raycaster.intersectObject(slPoints);
+      if (slHits.length > 0 && slHits[0].index !== undefined) {
+        const picked = starlinkSatsRef.current[slHits[0].index];
+        if (picked) onSelectRef.current(picked);
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
     const handleResize = () => {
-      if (!container || !camera || !renderer) return;
-      const newW = container.clientWidth;
-      const newH = container.clientHeight;
-      camera.aspect = newW / newH;
+      if (!container) return;
+      camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
-      renderer.setSize(newW, newH);
+      renderer.setSize(container.clientWidth, container.clientHeight);
     };
     window.addEventListener('resize', handleResize);
 
-    // Animation Loop
+    // Animation loop: propagate all 10,000 LEO satellites at ~7.6 km/s
     let animationFrameId: number;
-    let pulseAngle = 0;
+    let simStartRealMs = performance.now();
+    let simAnchorEpochMs = Date.now();
+    let lastScale = timeScaleRef.current;
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
-
       controls.update();
 
-      // Animate pulsing radar ring on satellite
-      pulseAngle += 0.04;
-      const ringScale = 1 + Math.sin(pulseAngle) * 0.35;
-      ringMesh.scale.set(ringScale, ringScale, ringScale);
-      ringMat.opacity = 0.7 - (ringScale - 0.65) * 0.5;
+      const nowPerf = performance.now();
+      if (lastScale !== timeScaleRef.current) {
+        simAnchorEpochMs += (nowPerf - simStartRealMs) * lastScale;
+        simStartRealMs = nowPerf;
+        lastScale = timeScaleRef.current;
+      }
+      const simDate = new Date(simAnchorEpochMs + (nowPerf - simStartRealMs) * lastScale);
 
-      // Animate observer beacon
-      beaconMesh.scale.set(ringScale, ringScale, ringScale);
+      // Update Starlink swarm buffer (~9,000)
+      if (slPoints.visible) {
+        const arr = (slGeo.attributes.position as THREE.BufferAttribute).array as Float32Array;
+        const sats = starlinkSatsRef.current;
+        for (let i = 0; i < sats.length; i++) {
+          const g = getSatGeodeticAtTime(sats[i], simDate);
+          writeLatLngAltToBuffer(g.lat, g.lng, g.alt, arr, i * 3);
+        }
+        slGeo.attributes.position.needsUpdate = true;
+      }
+
+      // Update Other LEO swarm buffer (~1,000)
+      if (otPoints.visible) {
+        const arr = (otGeo.attributes.position as THREE.BufferAttribute).array as Float32Array;
+        const sats = otherSatsRef.current;
+        for (let i = 0; i < sats.length; i++) {
+          const g = getSatGeodeticAtTime(sats[i], simDate);
+          writeLatLngAltToBuffer(g.lat, g.lng, g.alt, arr, i * 3);
+        }
+        otGeo.attributes.position.needsUpdate = true;
+      }
+
+      // Move selected satellite mesh smoothly
+      const active = selectedSatRef.current;
+      if (active) {
+        const state = getLiveSatelliteState(active, simDate);
+        satGroup.position.copy(state.position3D);
+        satGroup.quaternion.setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          state.position3D.clone().normalize(),
+        );
+        if (isFollowingRef.current) {
+          controls.target.lerp(state.position3D, 0.08);
+        }
+      }
 
       renderer.render(scene, camera);
     };
@@ -269,19 +344,21 @@ export default function Globe3D({
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       cancelAnimationFrame(animationFrameId);
       controls.dispose();
       renderer.dispose();
       earthGeo.dispose();
       earthMat.dispose();
       earthTexture.dispose();
-      if (container) {
-        container.innerHTML = '';
-      }
+      slGeo.dispose();
+      otGeo.dispose();
+      if (container) container.innerHTML = '';
     };
   }, []);
 
-  // Update Observer Location Pin Position
+  // Update Observer Pin
   useEffect(() => {
     if (!userPinRef.current) return;
     const pinPos = latLngAltToVector3(
@@ -291,28 +368,23 @@ export default function Globe3D({
       GLOBE_RADIUS,
     );
     userPinRef.current.position.copy(pinPos);
-
-    // Orient pin perpendicular to Earth's surface
     userPinRef.current.quaternion.setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       pinPos.clone().normalize(),
     );
   }, [observerLocation]);
 
-  // Update Orbit Spline & Ground Track whenever Selected Satellite changes
+  // Update Selected Satellite Orbit Spline & Ground Track
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene || !selectedSat) return;
 
-    // Remove old orbit line
     if (orbitLineRef.current) {
       scene.remove(orbitLineRef.current);
       orbitLineRef.current.geometry.dispose();
       (orbitLineRef.current.material as THREE.Material).dispose();
       orbitLineRef.current = null;
     }
-
-    // Remove old ground track
     if (groundTrackLineRef.current) {
       scene.remove(groundTrackLineRef.current);
       groundTrackLineRef.current.geometry.dispose();
@@ -320,153 +392,112 @@ export default function Globe3D({
       groundTrackLineRef.current = null;
     }
 
-    // 1. Build Orbit Spline
-    const orbitPoints = computeOrbitPath3D(selectedSat, 360);
+    const orbitPoints = computeOrbitPath3D(selectedSat, 240);
     if (orbitPoints.length > 1) {
       const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPoints);
-      const orbitMat = new THREE.LineBasicMaterial({
-        color: 0x00f0ff,
-        linewidth: 2,
-        transparent: true,
-        opacity: showOrbit ? 0.85 : 0,
-      });
-      const orbitLine = new THREE.Line(orbitGeo, orbitMat);
+      const orbitLine = new THREE.Line(
+        orbitGeo,
+        new THREE.LineBasicMaterial({
+          color: 0x1d4ed8,
+          transparent: true,
+          opacity: showOrbit ? 0.9 : 0,
+        }),
+      );
       scene.add(orbitLine);
       orbitLineRef.current = orbitLine;
     }
 
-    // 2. Build Ground Track Line
     const groundPoints = computeGroundTrack3D(selectedSat, 180);
     if (groundPoints.length > 1) {
       const groundGeo = new THREE.BufferGeometry().setFromPoints(groundPoints);
-      const groundMat = new THREE.LineBasicMaterial({
-        color: 0x38bdf8,
-        linewidth: 1,
-        transparent: true,
-        opacity: showGroundTrack ? 0.45 : 0,
-      });
-      const groundLine = new THREE.Line(groundGeo, groundMat);
+      const groundLine = new THREE.Line(
+        groundGeo,
+        new THREE.LineBasicMaterial({
+          color: 0x64748b,
+          transparent: true,
+          opacity: showGroundTrack ? 0.5 : 0,
+        }),
+      );
       scene.add(groundLine);
       groundTrackLineRef.current = groundLine;
     }
   }, [selectedSat, showOrbit, showGroundTrack]);
 
-  // Real-Time Position Ticker (1 Hz update for live position & LOS)
+  // 1 Hz HUD readout + Line-of-Sight vector
   useEffect(() => {
     if (!selectedSat) return;
 
-    const updateLivePosition = () => {
-      const now = new Date();
-      const state = getLiveSatelliteState(selectedSat, now);
-      if (!state) return;
-
+    const updateReadout = () => {
+      const state = getLiveSatelliteState(selectedSat, new Date());
       setLiveInfo({
         alt: Math.round(state.alt),
-        vel: parseFloat(state.velocityKmS.toFixed(2)),
-        lat: parseFloat(state.lat.toFixed(2)),
-        lng: parseFloat(state.lng.toFixed(2)),
+        vel: Number(state.velocityKmS.toFixed(2)),
+        lat: Number(state.lat.toFixed(2)),
+        lng: Number(state.lng.toFixed(2)),
       });
 
-      // Update 3D Satellite Mesh Position
-      if (satMeshRef.current) {
-        satMeshRef.current.position.copy(state.position3D);
-        // Point panels perpendicular to Earth
-        satMeshRef.current.quaternion.setFromUnitVectors(
-          new THREE.Vector3(0, 1, 0),
-          state.position3D.clone().normalize(),
-        );
+      const scene = sceneRef.current;
+      if (!scene) return;
+
+      if (losLineRef.current) {
+        scene.remove(losLineRef.current);
+        losLineRef.current.geometry.dispose();
+        (losLineRef.current.material as THREE.Material).dispose();
+        losLineRef.current = null;
       }
 
-      // Update Line of Sight (LOS) Vector
-      const scene = sceneRef.current;
-      if (scene) {
-        if (losLineRef.current) {
-          scene.remove(losLineRef.current);
-          losLineRef.current.geometry.dispose();
-          (losLineRef.current.material as THREE.Material).dispose();
-          losLineRef.current = null;
-        }
-
-        const obsPos = latLngAltToVector3(
-          observerLocation.latitude,
-          observerLocation.longitude,
-          0,
-          GLOBE_RADIUS,
-        );
-
-        // Check if line of sight is above horizon (dot product with observer normal > 0)
-        const obsNormal = obsPos.clone().normalize();
-        const toSat = state.position3D.clone().sub(obsPos);
-        const isAboveHorizon = toSat.clone().normalize().dot(obsNormal) > 0.1;
-
-        if (isAboveHorizon) {
-          const losGeo = new THREE.BufferGeometry().setFromPoints([
-            obsPos,
-            state.position3D,
-          ]);
-          const losMat = new THREE.LineDashedMaterial({
-            color: 0x10b981,
-            dashSize: 0.1,
+      const obsPos = latLngAltToVector3(
+        observerLocation.latitude,
+        observerLocation.longitude,
+        0,
+        GLOBE_RADIUS,
+      );
+      const obsNormal = obsPos.clone().normalize();
+      const toSat = state.position3D.clone().sub(obsPos);
+      if (toSat.clone().normalize().dot(obsNormal) > 0.1) {
+        const losGeo = new THREE.BufferGeometry().setFromPoints([obsPos, state.position3D]);
+        const losLine = new THREE.Line(
+          losGeo,
+          new THREE.LineDashedMaterial({
+            color: 0x15803d,
+            dashSize: 0.08,
             gapSize: 0.05,
             transparent: true,
             opacity: 0.75,
-          });
-          const losLine = new THREE.Line(losGeo, losMat);
-          losLine.computeLineDistances();
-          scene.add(losLine);
-          losLineRef.current = losLine;
-        }
-      }
-
-      // Smooth Follow Satellite camera if enabled
-      if (isFollowingSat && controlsRef.current && cameraRef.current) {
-        controlsRef.current.target.lerp(state.position3D, 0.1);
+          }),
+        );
+        losLine.computeLineDistances();
+        scene.add(losLine);
+        losLineRef.current = losLine;
       }
     };
 
-    updateLivePosition();
-    const interval = setInterval(updateLivePosition, 1000);
+    updateReadout();
+    const interval = setInterval(updateReadout, 1000);
     return () => clearInterval(interval);
-  }, [selectedSat, observerLocation, isFollowingSat]);
+  }, [selectedSat, observerLocation]);
 
-  // Atmosphere visibility toggle
   useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    const atmos = scene.getObjectByName('atmosphere');
-    if (atmos) {
-      atmos.visible = showAtmosphere;
-    }
-  }, [showAtmosphere]);
-
-  // World borders visibility toggle
-  useEffect(() => {
-    if (bordersLineRef.current) {
-      bordersLineRef.current.visible = showBorders;
-    }
+    if (bordersLineRef.current) bordersLineRef.current.visible = showBorders;
   }, [showBorders]);
 
-  // Camera Control Actions
-  const handleZoomIn = useCallback(() => {
-    if (!controlsRef.current || !cameraRef.current) return;
-    const dir = new THREE.Vector3();
-    cameraRef.current.getWorldDirection(dir);
-    cameraRef.current.position.addScaledVector(dir, 0.8);
-    controlsRef.current.update();
-  }, []);
+  useEffect(() => {
+    if (starlinkPointsRef.current) starlinkPointsRef.current.visible = showSwarm;
+    if (otherPointsRef.current) otherPointsRef.current.visible = showSwarm;
+  }, [showSwarm]);
 
-  const handleZoomOut = useCallback(() => {
+  const handleZoom = useCallback((delta: number) => {
     if (!controlsRef.current || !cameraRef.current) return;
     const dir = new THREE.Vector3();
     cameraRef.current.getWorldDirection(dir);
-    cameraRef.current.position.addScaledVector(dir, -0.8);
+    cameraRef.current.position.addScaledVector(dir, delta);
     controlsRef.current.update();
   }, []);
 
   const handleResetCamera = useCallback(() => {
     if (!controlsRef.current || !cameraRef.current) return;
     controlsRef.current.target.set(0, 0, 0);
-    cameraRef.current.position.set(0, 3.5, 6.5);
+    cameraRef.current.position.set(0, 3.3, 6.4);
     controlsRef.current.update();
     setIsFollowingSat(false);
   }, []);
@@ -479,156 +510,145 @@ export default function Globe3D({
       0,
       GLOBE_RADIUS,
     );
-    const cameraTarget = obsPos.clone().multiplyScalar(2.2);
-    cameraRef.current.position.copy(cameraTarget);
+    cameraRef.current.position.copy(obsPos.clone().multiplyScalar(2.2));
     controlsRef.current.target.set(0, 0, 0);
     controlsRef.current.update();
   }, [observerLocation]);
 
   return (
-    <div className="relative w-full h-full min-h-[480px] lg:min-h-[560px] bg-[#050811] rounded-2xl border border-white/10 overflow-hidden shadow-2xl flex flex-col">
-      {/* 3D WebGL Canvas Container */}
+    <div className="relative w-full h-full min-h-[420px] lg:min-h-[560px] bg-[#eae6dd] rounded-xl border border-vc-border overflow-hidden flex flex-col">
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing flex-1" />
 
-      {/* Top Left HUD: Active Tracking Info */}
-      <div className="absolute top-4 left-4 z-10 flex flex-col gap-2 pointer-events-none">
-        <div className="bg-[#0b1222]/85 backdrop-blur-md px-3.5 py-2 rounded-xl border border-cyan-500/30 flex items-center gap-2.5 shadow-lg">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500"></span>
-          </span>
+      {/* Top Left Overlay: Active Tracked Object + 10k Shell Summary */}
+      <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none">
+        <div className="bg-vc-surface/95 px-3 py-2 rounded-lg border border-vc-border flex items-center gap-2.5">
+          <SatIcon className="w-4 h-4 text-vc-accent shrink-0" />
           <div>
-            <div className="text-[10px] uppercase font-mono tracking-wider text-cyan-400 font-semibold">
-              3D ORBIT TRACKER
+            <div className="text-[10px] uppercase font-mono tracking-wider text-vc-dim">
+              Active Track
             </div>
-            <div className="text-sm font-bold text-white tracking-wide flex items-center gap-1.5">
-              <SatIcon className="w-3.5 h-3.5 text-cyan-400" />
-              {selectedSat?.name || 'Selecting Satellite...'}
+            <div className="text-sm font-semibold text-vc-text tracking-tight">
+              {selectedSat?.name || 'Select a satellite'}
             </div>
           </div>
         </div>
 
         {liveInfo && (
-          <div className="bg-[#0b1222]/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-white/10 text-[11px] font-mono text-gray-300 flex items-center gap-3">
+          <div className="bg-vc-surface/95 px-3 py-1.5 rounded-lg border border-vc-border text-[11px] font-mono tabular-nums text-vc-muted flex items-center gap-3">
             <span>
-              ALT <strong className="text-cyan-400">{liveInfo.alt} km</strong>
+              ALT <strong className="text-vc-text">{liveInfo.alt} km</strong>
             </span>
             <span>
-              VEL <strong className="text-emerald-400">{liveInfo.vel} km/s</strong>
-            </span>
-            <span>
-              POS{' '}
-              <strong className="text-gray-200">
-                {liveInfo.lat}°{liveInfo.lat >= 0 ? 'N' : 'S'}, {Math.abs(liveInfo.lng)}°
-                {liveInfo.lng >= 0 ? 'E' : 'W'}
-              </strong>
+              VEL <strong className="text-vc-text">{liveInfo.vel.toFixed(2)} km/s</strong>
             </span>
           </div>
         )}
       </div>
 
-      {/* Top Right HUD: Camera & View Controls */}
-      <div className="absolute top-4 right-4 z-10 flex items-center gap-1.5 bg-[#0b1222]/85 backdrop-blur-md p-1.5 rounded-xl border border-white/10 shadow-lg">
+      {/* Top Right Overlay: Camera Controls */}
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-vc-surface/95 p-1 rounded-lg border border-vc-border">
         <button
+          type="button"
           onClick={handleCenterObserver}
-          title="Center on Observer Location"
-          className="p-2 rounded-lg text-gray-300 hover:text-emerald-400 hover:bg-white/10 transition-colors"
+          title="Center on observer location"
+          aria-label="Center on observer location"
+          className="p-2 rounded-md text-vc-muted hover:text-vc-text hover:bg-vc-surface-alt active:bg-vc-hover focus-visible:outline-2 focus-visible:outline-vc-accent transition-colors cursor-pointer"
         >
           <Crosshair className="w-4 h-4" />
         </button>
         <button
+          type="button"
           onClick={() => setIsFollowingSat(!isFollowingSat)}
-          title={isFollowingSat ? 'Unfollow Satellite' : 'Follow Satellite'}
-          className={`p-2 rounded-lg transition-colors ${
+          title={isFollowingSat ? 'Stop following satellite' : 'Follow selected satellite'}
+          aria-pressed={isFollowingSat}
+          className={`p-2 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-vc-accent ${
             isFollowingSat
-              ? 'text-cyan-400 bg-cyan-500/20 border border-cyan-500/40'
-              : 'text-gray-300 hover:text-cyan-400 hover:bg-white/10'
+              ? 'bg-vc-accent-soft text-vc-accent'
+              : 'text-vc-muted hover:text-vc-text hover:bg-vc-surface-alt'
           }`}
         >
           <Eye className="w-4 h-4" />
         </button>
         <button
+          type="button"
           onClick={handleResetCamera}
-          title="Reset Camera View"
-          className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
+          title="Reset camera"
+          aria-label="Reset camera"
+          className="p-2 rounded-md text-vc-muted hover:text-vc-text hover:bg-vc-surface-alt active:bg-vc-hover focus-visible:outline-2 focus-visible:outline-vc-accent transition-colors cursor-pointer"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
-        <div className="h-4 w-px bg-white/15 mx-0.5" />
+        <div className="h-4 w-px bg-vc-border mx-0.5" />
         <button
-          onClick={handleZoomIn}
-          title="Zoom In"
-          className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
+          type="button"
+          onClick={() => handleZoom(0.8)}
+          title="Zoom in"
+          aria-label="Zoom in"
+          className="p-2 rounded-md text-vc-muted hover:text-vc-text hover:bg-vc-surface-alt active:bg-vc-hover focus-visible:outline-2 focus-visible:outline-vc-accent transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
         </button>
         <button
-          onClick={handleZoomOut}
-          title="Zoom Out"
-          className="p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
+          type="button"
+          onClick={() => handleZoom(-0.8)}
+          title="Zoom out"
+          aria-label="Zoom out"
+          className="p-2 rounded-md text-vc-muted hover:text-vc-text hover:bg-vc-surface-alt active:bg-vc-hover focus-visible:outline-2 focus-visible:outline-vc-accent transition-colors cursor-pointer"
         >
           <Minus className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Bottom Left HUD: Layer Toggles */}
-      <div className="absolute bottom-4 left-4 z-10 flex items-center gap-2">
-        <div className="bg-[#0b1222]/85 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-white/10 flex items-center gap-2 shadow-lg text-xs">
-          <Layers className="w-3.5 h-3.5 text-gray-400" />
-          <button
-            onClick={() => setShowOrbit(!showOrbit)}
-            className={`px-2 py-0.5 rounded-md font-mono transition-colors ${
-              showOrbit
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-semibold'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Orbit
-          </button>
-          <button
-            onClick={() => setShowGroundTrack(!showGroundTrack)}
-            className={`px-2 py-0.5 rounded-md font-mono transition-colors ${
-              showGroundTrack
-                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Track
-          </button>
-          <button
-            onClick={() => setShowBorders(!showBorders)}
-            className={`px-2 py-0.5 rounded-md font-mono transition-colors ${
-              showBorders
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Borders
-          </button>
-          <button
-            onClick={() => setShowAtmosphere(!showAtmosphere)}
-            className={`px-2 py-0.5 rounded-md font-mono transition-colors ${
-              showAtmosphere
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-semibold'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Glow
-          </button>
+      {/* Bottom Left Overlay: Layer Toggles & Orbit Speed */}
+      <div className="absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+        <div className="bg-vc-surface/95 px-2 py-1 rounded-lg border border-vc-border flex items-center gap-1 text-xs font-mono">
+          <Layers className="w-3.5 h-3.5 text-vc-dim mr-1" />
+          {[
+            { label: 'Orbit', active: showOrbit, toggle: () => setShowOrbit(!showOrbit) },
+            { label: 'Track', active: showGroundTrack, toggle: () => setShowGroundTrack(!showGroundTrack) },
+            { label: 'Borders', active: showBorders, toggle: () => setShowBorders(!showBorders) },
+            { label: '10k LEO', active: showSwarm, toggle: () => setShowSwarm(!showSwarm) },
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.toggle}
+              aria-pressed={item.active}
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-vc-accent ${
+                item.active
+                  ? 'bg-vc-accent-soft text-vc-accent font-semibold'
+                  : 'text-vc-muted hover:text-vc-text hover:bg-vc-surface-alt'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setTimeScale(timeScale === 1 ? 15 : 1)}
+          aria-pressed={timeScale === 15}
+          className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-vc-accent ${
+            timeScale === 15
+              ? 'bg-vc-accent-soft border-vc-accent text-vc-accent font-semibold'
+              : 'bg-vc-surface/95 border-vc-border text-vc-muted hover:text-vc-text'
+          }`}
+        >
+          {timeScale === 1 ? '1x Real' : '15x Sim'}
+        </button>
       </div>
 
-      {/* Bottom Right HUD: Observer Geolocation Badge */}
-      <div className="absolute bottom-4 right-4 z-10 pointer-events-none">
-        <div className="bg-[#0b1222]/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-emerald-500/30 text-[11px] font-mono text-gray-300 flex items-center gap-2 shadow-lg">
-          <span className="w-2 h-2 rounded-full bg-emerald-400" />
-          <span>
-            OBSERVE:{' '}
-            <strong className="text-emerald-300">
-              {observerLocation.latitude.toFixed(2)}°N, {observerLocation.longitude.toFixed(2)}°E
-            </strong>
-          </span>
-        </div>
+      {/* Bottom Right Overlay: Legend */}
+      <div className="hidden sm:flex absolute bottom-3 right-3 z-10 bg-vc-surface/95 px-3 py-1.5 rounded-lg border border-vc-border text-[11px] font-mono text-vc-muted items-center gap-3 pointer-events-none">
+        <span className="flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#2563eb]" />
+          Starlink (~9,000)
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#b45309]" />
+          Other LEO (~1,000)
+        </span>
       </div>
     </div>
   );
